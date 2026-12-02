@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ramo de rosas bajo la luna</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #070b1f; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+/* ============ CONFIGURACION (cambia esto) ============ */
+const CONFIG = {
+  cicloLuna: 30,       // segundos que tarda la luna en cambiar de fase
+  viento: 1,           // 0 = sin movimiento, 2 = mucho viento
+  petalosCayendo: 16,  // petalos que caen
+  estrellas: 110,      // cantidad de estrellas
+  luna: { x: 660, y: 110, radio: 44 },
+  base: { x: 400, y: 470 },   // donde se juntan los tallos
+  // x, y, radio, color  (rojas y rosas)
+  rosas: [
+    { x: 400, y: 140, r: 48, c: '#d90429' },
+    { x: 310, y: 185, r: 42, c: '#ff5d8f' },
+    { x: 490, y: 185, r: 42, c: '#c1121f' },
+    { x: 240, y: 255, r: 38, c: '#e5383b' },
+    { x: 560, y: 255, r: 38, c: '#ff8fab' },
+    { x: 355, y: 250, r: 40, c: '#ff7096' },
+    { x: 445, y: 248, r: 40, c: '#d00000' },
+    { x: 300, y: 325, r: 34, c: '#ff5d8f' },
+    { x: 500, y: 322, r: 34, c: '#e5383b' }
+  ]
+};
+
+/* ============ LIENZO ============ */
+const W = 800, H = 600;
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+let scale = 1, ox = 0, oy = 0, dpr = 1;
+
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  cv.width = innerWidth * dpr;
+  cv.height = innerHeight * dpr;
+  scale = Math.min(innerWidth / W, innerHeight / H);
+  ox = (innerWidth - W * scale) / 2;
+  oy = (innerHeight - H * scale) / 2;
+}
+addEventListener('resize', resize);
+resize();
+
+/* ============ COLOR ============ */
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const rgb = c => 'rgb(' + c.map(Math.round).join(',') + ')';
+const NIGHT = hex('#0a0f2c');
+// oscurece un color segun la luz de la luna (light: 0 a 1) y un factor de brillo f
+function shade(color, light, f = 1) {
+  const c = mix(hex(color), NIGHT, (1 - light) * 0.75);
+  return rgb(c.map(v => Math.min(255, v * f)));
+}
+
+/* ============ VIENTO (el mouse lo empuja) ============ */
+let windTarget = 0, wind = 0;
+addEventListener('pointermove', e => { windTarget = (e.clientX / innerWidth - 0.5) * 2; });
+
+/* ============ ELEMENTOS ============ */
+const stars = Array.from({ length: CONFIG.estrellas }, () => ({
+  x: -300 + Math.random() * 1400,
+  y: -150 + Math.random() * 520,
+  r: 0.6 + Math.random() * 1.6,
+  ph: Math.random() * 6.28,
+  sp: 0.8 + Math.random() * 2
+}));
+
+const roses = CONFIG.rosas
+  .map(r => ({ ...r, ph: Math.random() * 6.28 }))
+  .sort((a, b) => a.y - b.y); // las de abajo van al frente
+
+const petals = Array.from({ length: CONFIG.petalosCayendo }, () => newPetal(true));
+function newPetal(random) {
+  const col = ['#d90429', '#ff5d8f', '#e5383b', '#ff8fab'][Math.floor(Math.random() * 4)];
+  return {
+    x: 150 + Math.random() * 500,
+    y: random ? Math.random() * 600 : -20,
+    vy: 18 + Math.random() * 25,
+    vx: -8 + Math.random() * 16,
+    rot: Math.random() * 6.28,
+    vr: -1.5 + Math.random() * 3,
+    s: 5 + Math.random() * 5,
+    ph: Math.random() * 6.28,
+    c: col
+  };
+}
+
+/* ============ LUNA ============ */
+function drawMoon(p, light, t) {
+  const { x: cx, y: cy, radio: R } = CONFIG.luna;
+  // luz que cambia de calida a fria
+  const warm = mix(hex('#ffe7b3'), hex('#b9d2ff'), (Math.sin(t * 0.3) + 1) / 2);
+  const col = warm.map(Math.round).join(',');
+
+  // resplandor
+  const g = ctx.createRadialGradient(cx, cy, R * 0.8, cx, cy, R * 6);
+  g.addColorStop(0, 'rgba(' + col + ',' + (0.45 * light) + ')');
+  g.addColorStop(1, 'rgba(' + col + ',0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.arc(cx, cy, R * 6, 0, 7); ctx.fill();
+
+  // disco con fase
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.clip();
+  ctx.fillStyle = '#1a2350';
+  ctx.fillRect(cx - R, cy - R, 2 * R, 2 * R);
+
+  const A = p * 2 * Math.PI, c = Math.cos(A);
+  ctx.fillStyle = '#f6efd0';
+  ctx.beginPath();
+  if (p < 0.5) ctx.arc(cx, cy, R, -Math.PI / 2, Math.PI / 2, false);
+  else ctx.arc(cx, cy, R, Math.PI / 2, -Math.PI / 2, false);
+  ctx.closePath(); ctx.fill();
+
+  ctx.fillStyle = c < 0 ? '#f6efd0' : '#1a2350';
+  ctx.beginPath(); ctx.ellipse(cx, cy, Math.abs(c) * R, R, 0, 0, 7); ctx.fill();
+
+  ctx.fillStyle = 'rgba(120,120,150,0.18)';
+  [[-14, -8, 9], [10, 12, 7], [14, -16, 5], [-8, 18, 5]].forEach(k => {
+    ctx.beginPath(); ctx.arc(cx + k[0], cy + k[1], k[2], 0, 7); ctx.fill();
+  });
+  ctx.restore();
+  return col;
+}
+
+/* ============ ROSA ============ */
+function scallop(r, n, rot, depth) {
+  ctx.beginPath();
+  for (let j = 0; j < n; j++) {
+    const a0 = rot + j * 2 * Math.PI / n;
+    const a1 = rot + (j + 1) * 2 * Math.PI / n;
+    const am = (a0 + a1) / 2;
+    if (j === 0) ctx.moveTo(Math.cos(a0) * r, Math.sin(a0) * r);
+    ctx.quadraticCurveTo(Math.cos(am) * r * depth, Math.sin(am) * r * depth,
+                         Math.cos(a1) * r, Math.sin(a1) * r);
+  }
+  ctx.closePath();
+}
+
+const LAYERS = [
+  { k: 1.00, n: 5, f: 0.80, a: 0.0 },
+  { k: 0.78, n: 5, f: 0.95, a: 0.6 },
+  { k: 0.58, n: 5, f: 1.10, a: 1.2 },
+  { k: 0.40, n: 4, f: 0.90, a: 2.0 },
+  { k: 0.24, n: 3, f: 0.70, a: 0.4 }
+];
+
+function drawRose(x, y, r, rot, color, light, t, ph) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  const br = 1 + Math.sin(t * 1.5 + ph) * 0.025; // respira
+  ctx.scale(br, br);
+
+  for (const L of LAYERS) {
+    scallop(r * L.k, L.n, L.a, 1.38);
+    ctx.fillStyle = shade(color, light, L.f);
+    ctx.fill();
+    ctx.strokeStyle = shade(color, light, L.f * 0.55);
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  }
+
+  // espiral del centro
+  ctx.beginPath();
+  for (let a = 0; a < 9; a += 0.2) {
+    const rr = r * 0.03 + a * r * 0.022;
+    ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+  }
+  ctx.strokeStyle = shade(color, light, 0.5);
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+
+  // brillo del lado donde esta la luna
+  const m = CONFIG.luna;
+  const ang = Math.atan2(m.y - y, m.x - x) - rot;
+  const hx = Math.cos(ang) * r * 0.5, hy = Math.sin(ang) * r * 0.5;
+  scallop(r, 5, 0, 1.38);
+  ctx.save();
+  ctx.clip();
+  const hg = ctx.createRadialGradient(hx, hy, 0, hx, hy, r * 1.1);
+  hg.addColorStop(0, 'rgba(255,240,240,' + (0.38 * light) + ')');
+  hg.addColorStop(1, 'rgba(255,240,240,0)');
+  ctx.fillStyle = hg;
+  ctx.fillRect(-r * 2, -r * 2, r * 4, r * 4);
+  ctx.restore();
+
+  ctx.restore();
+}
+
+function drawLeaf(x, y, ang, len, light, t, ph) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(ang + Math.sin(t * 1.2 + ph) * 0.06 * CONFIG.viento);
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(len * 0.5, -len * 0.32, len, 0);
+  ctx.quadraticCurveTo(len * 0.5, len * 0.32, 0, 0);
+  ctx.fillStyle = shade('#1f7a3a', light);
+  ctx.fill();
+  ctx.strokeStyle = shade('#145226', light);
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(len * 0.92, 0); ctx.stroke();
+  ctx.restore();
+}
+
+/* ============ ESCENA ============ */
+let last = performance.now();
+
+function frame(now) {
+  const t = now / 1000;
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+
+  wind += (windTarget - wind) * 0.03;
+  const w = (wind + Math.sin(t * 0.4) * 0.5) * CONFIG.viento;
+
+  // fase de la luna y cuanta luz manda
+  const p = (t / CONFIG.cicloLuna + 0.42) % 1;
+  const frac = (1 - Math.cos(p * 2 * Math.PI)) / 2;
+  const flicker = 1 + Math.sin(t * 2.3) * 0.03;
+  const light = Math.min(1, (0.3 + 0.7 * frac) * flicker);
+
+  // cielo (llena toda la ventana)
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const sky = ctx.createLinearGradient(0, 0, 0, innerHeight);
+  sky.addColorStop(0, rgb(mix(hex('#04061a'), hex('#0c1640'), light)));
+  sky.addColorStop(1, rgb(mix(hex('#0b1438'), hex('#1b3070'), light)));
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, innerWidth, innerHeight);
+
+  ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * ox, dpr * oy);
+
+  // estrellas
+  for (const s of stars) {
+    const a = 0.35 + 0.65 * Math.pow((Math.sin(t * s.sp + s.ph) + 1) / 2, 2);
+    ctx.fillStyle = 'rgba(255,246,214,' + (a * (1.1 - light * 0.5)) + ')';
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, 7); ctx.fill();
+  }
+
+  // luna + resplandor
+  const col = drawMoon(p, light, t);
+
+  // rayos de luz de la luna hacia el ramo
+  const m = CONFIG.luna;
+  const a0 = Math.atan2(300 - m.y, 400 - m.x);
+  for (let i = -1; i <= 1; i++) {
+    const a = a0 + i * 0.2 + Math.sin(t * 0.7 + i * 2) * 0.03;
+    const hw = 0.07;
+    const len = 800;
+    const g = ctx.createLinearGradient(m.x, m.y, m.x + Math.cos(a) * len, m.y + Math.sin(a) * len);
+    g.addColorStop(0, 'rgba(' + col + ',' + (0.16 * light) + ')');
+    g.addColorStop(1, 'rgba(' + col + ',0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(m.x, m.y);
+    ctx.lineTo(m.x + Math.cos(a - hw) * len, m.y + Math.sin(a - hw) * len);
+    ctx.lineTo(m.x + Math.cos(a + hw) * len, m.y + Math.sin(a + hw) * len);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // colinas
+  ctx.fillStyle = shade('#0f1a45', light, 0.8);
+  ctx.beginPath();
+  ctx.moveTo(-400, 620);
+  ctx.lineTo(-400, 520);
+  ctx.quadraticCurveTo(100, 470, 400, 530);
+  ctx.quadraticCurveTo(650, 560, 1200, 500);
+  ctx.lineTo(1200, 620);
+  ctx.closePath();
+  ctx.fill();
+
+  // posicion con viento de cada rosa
+  const B = CONFIG.base;
+  const pos = roses.map(r => {
+    const h = Math.max(0.2, (B.y - r.y) / 330);
+    const sw = (Math.sin(t * 1.0 + r.ph) * 6 + w * 10) * h * CONFIG.viento / Math.max(CONFIG.viento, 0.0001);
+    return { x: r.x + sw, y: r.y + Math.sin(t * 1.3 + r.ph) * 2, sw };
+  });
+
+  // tallos
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = shade('#2e8b45', light);
+  roses.forEach((r, i) => {
+    const P = pos[i];
+    ctx.beginPath();
+    ctx.moveTo(B.x, B.y);
+    ctx.quadraticCurveTo((B.x + P.x) / 2 + P.sw * 0.4, (B.y + P.y) / 2, P.x, P.y);
+    ctx.stroke();
+  });
+
+  // hojas
+  drawLeaf(330, 402, -2.7, 62, light, t, 0.5);
+  drawLeaf(470, 402, -0.45, 62, light, t, 1.7);
+  drawLeaf(355, 398, -2.2, 52, light, t, 2.6);
+  drawLeaf(445, 398, -0.95, 52, light, t, 3.4);
+  drawLeaf(285, 410, -3.0, 70, light, t, 4.1);
+  drawLeaf(515, 410, -0.1, 70, light, t, 5.0);
+
+  // papel
+  ctx.fillStyle = shade('#e8d3a8', light);
+  ctx.beginPath();
+  ctx.moveTo(265, 405);
+  ctx.quadraticCurveTo(400, 440, 535, 405);
+  ctx.lineTo(425, 575);
+  ctx.lineTo(375, 575);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = shade('#cdb68a', light);
+  ctx.beginPath(); ctx.moveTo(265, 405); ctx.lineTo(375, 575); ctx.lineTo(335, 480); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = shade('#f3e2bd', light);
+  ctx.beginPath(); ctx.moveTo(535, 405); ctx.lineTo(425, 575); ctx.lineTo(470, 480); ctx.closePath(); ctx.fill();
+
+  // liston y mono
+  ctx.fillStyle = shade('#6a2c91', light);
+  ctx.beginPath();
+  ctx.moveTo(320, 485); ctx.quadraticCurveTo(400, 508, 480, 485);
+  ctx.lineTo(474, 506); ctx.quadraticCurveTo(400, 530, 326, 506);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = shade('#8e4ec6', light);
+  ctx.beginPath(); ctx.ellipse(372, 508, 26, 12, -0.35, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(428, 508, 26, 12, 0.35, 0, 7); ctx.fill();
+  ctx.fillStyle = shade('#5a2380', light);
+  ctx.beginPath(); ctx.arc(400, 510, 9, 0, 7); ctx.fill();
+
+  // rosas
+  roses.forEach((r, i) => {
+    const P = pos[i];
+    drawRose(P.x, P.y, r.r, P.sw * 0.012, r.c, light, t, r.ph);
+  });
+
+  // petalos que caen
+  for (const q of petals) {
+    q.y += q.vy * dt;
+    q.x += (q.vx + w * 14 + Math.sin(t * 1.5 + q.ph) * 12) * dt;
+    q.rot += q.vr * dt;
+    if (q.y > 600) Object.assign(q, newPetal(false));
+    ctx.save();
+    ctx.translate(q.x, q.y);
+    ctx.rotate(q.rot);
+    ctx.scale(1, 0.55 + 0.45 * Math.abs(Math.sin(t * 2 + q.ph)));
+    ctx.fillStyle = shade(q.c, light, 1.05);
+    ctx.beginPath(); ctx.ellipse(0, 0, q.s, q.s * 0.6, 0, 0, 7); ctx.fill();
+    ctx.restore();
+  }
+
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
